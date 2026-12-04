@@ -13,7 +13,9 @@ generate_report_chamming(
   num_replicas = 1000,
   automatic_encoding = TRUE,
   na_removal = TRUE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL,
+  tol_in_differences = 0
 )
 }
 \arguments{
@@ -33,7 +35,11 @@ generate_report_chamming(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations).}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median" or "Weighted sd" are specified in "grouping_stat".}
+
+\item{tol_in_differences}{The amount of number after the comma for which the difference in grouping_stat between factors is computed, default is 0 (integer number is considered).}
 }
 \value{
 A Microsoft Word document about the Hamming distances matrix or matrices (two or more) and the p_values matrix or matrices (two or more).

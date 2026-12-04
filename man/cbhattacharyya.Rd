@@ -13,7 +13,8 @@ cbhattacharyya(
   max_index_sample = NULL,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL
 )
 }
 \arguments{
@@ -33,7 +34,9 @@ cbhattacharyya(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations).}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median", "Weighted sd" or "index" are specified in "grouping_stat".}
 }
 \value{
 According to the option chosen in formula, with "index" the Bhattacharyya dissimilarities matrix will be printed; instead, by specifying variables, the Bhattacharyya dissimilarities matrix or matrices (two or more) between each pair of groups and, optionally, the plot or plots (two or more) will be printed.
@@ -54,13 +57,13 @@ cbhattacharyya(CO2, ~Plant,
    grouping_stat = 'median', 
    automatic_encoding = TRUE)
 
-# Example with the airquality dataset
+# Example beta and norm r.v.
 
-summary(airquality)
-
-cbhattacharyya(airquality, ~index, 
-   plot = TRUE, 
-   na_removal = TRUE, 
-   max_index_sample = 40)
+set.seed(111)
+a <- rnorm(50, mean = 3, sd = 3)
+b <- rbeta(50, shape1 = 2, shape2 = 4)
+mdat <- matrix(data = c(a,b), nrow = 2)
+cbhattacharyya(data.frame(mdat), ~index, 
+            plot = FALSE)
 
 }

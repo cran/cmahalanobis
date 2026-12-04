@@ -13,7 +13,8 @@ generate_report_cchebyshev(
   num_replicas = 1000,
   automatic_encoding = TRUE,
   na_removal = TRUE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL
 )
 }
 \arguments{
@@ -33,7 +34,9 @@ generate_report_cchebyshev(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations).}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median", "Weighted sd" are specified in "grouping_stat".}
 }
 \value{
 A Microsoft Word document about the Chebyshev distances matrix or matrices (two or more) and the p_values matrix or matrices (two or more).

@@ -13,7 +13,8 @@ generate_report_cbhattacharyya(
   num_replicas = 1000,
   automatic_encoding = TRUE,
   na_removal = TRUE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL
 )
 }
 \arguments{
@@ -33,7 +34,9 @@ generate_report_cbhattacharyya(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations).}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median" or "Weighted sd" are specified in "grouping_stat".}
 }
 \value{
 A Microsoft Word document about the Bhattacharyya dissimilarities matrix or matrices (two or more) and the p_values matrix or matrices (two or more).
@@ -50,8 +53,9 @@ generate_report_cbhattacharyya(CO2, ~Plant + Type,
    pvalue.method = "permutation",
    seed = 122,
    num_replicas = 10,
-   grouping_stat = 'median', 
-   automatic_encoding = TRUE)
+   grouping_stat = 'Weighted median', 
+   automatic_encoding = TRUE, 
+   w = c(0.2,0.8,0.5,0.5,1))
    
 generate_report_cbhattacharyya(airquality, ~Ozone,
    pvalue.method = 'bootstrap',

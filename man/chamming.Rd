@@ -13,7 +13,9 @@ chamming(
   max_index_sample = NULL,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL,
+  tol_in_differences = 0
 )
 }
 \arguments{
@@ -33,7 +35,11 @@ chamming(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations).}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median", "Weighted sd" or "index" are specified in "grouping_stat".}
+
+\item{tol_in_differences}{The amount of number after the comma for which the difference in grouping_stat between factors, or for index, is computed, default is 0 (integer number is considered).}
 }
 \value{
 According to the option chosen in formula, with "index" the Hamming distances matrix will be printed; instead, by specifying variables, the Hamming distances matrix or matrices (two or more) between each pair of factors and, optionally, the plot or plots (two or more) will be printed.
@@ -62,5 +68,6 @@ chamming(airquality, ~index,
    plot = TRUE, 
    na_removal = TRUE, 
    max_index_sample = 40)
+   
 
 }

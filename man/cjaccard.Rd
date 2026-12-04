@@ -13,7 +13,9 @@ cjaccard(
   max_index_sample = NULL,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL,
+  tol_in_differences = 0
 )
 }
 \arguments{
@@ -25,7 +27,7 @@ cjaccard(
 
 \item{min_group_size}{Minimum group size to maintain. The default value is 3, therefore groups, inside variables, with less than 3 observations will be discarded. For "index", this value is always 1.}
 
-\item{method}{The agglomeration method for calculating distances between observations. Available methods are "median" or "centroid".}
+\item{method}{The agglomeration method for calculating distances between observations. Available methods are "ward.D", "ward.D2", "single", "complete", "average", "mcquitty", "median" or "centroid".}
 
 \item{max_index_sample}{A number of random samples from a dataset for which you want to calculate the distance for index mode, useful with very large dataset.}
 
@@ -33,7 +35,11 @@ cjaccard(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations).}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median", "Weighted sd" or "index" are specified in "grouping_stat".}
+
+\item{tol_in_differences}{The amount of number after the comma for which the difference in grouping_stat between factors, or for index, is computed, default is 0 (integer number is considered).}
 }
 \value{
 According to the option chosen in formula, with "index" the Jaccard distances matrix will be printed; instead, by specifying variables, the Jaccard distances matrix or matrices (two or more) between each pair of groups and, optionally, the plot or plots (two or more) will be printed.
@@ -52,9 +58,10 @@ table(CO2$Plant)
 
 cjaccard(CO2, ~Plant, 
               plot = TRUE, 
-              grouping_stat = 'mean', 
+              grouping_stat = 'Weighted mean', 
               na_removal = TRUE, 
-              automatic_encoding = TRUE)
+              automatic_encoding = TRUE,
+              w = c(1,5,3,4,2))
 
 # Example with the airquality dataset
 
@@ -63,6 +70,7 @@ summary(airquality)
 cjaccard(airquality, ~index, 
    plot = TRUE, 
    na_removal = TRUE, 
-   max_index_sample = 40)
+   max_index_sample = 40,
+   method = 'centroid')
 
 }

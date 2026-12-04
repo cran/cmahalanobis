@@ -13,7 +13,8 @@ pvaluescbrcu(
   num_replicas = 1000,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL
 )
 }
 \arguments{
@@ -33,7 +34,9 @@ pvaluescbrcu(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations). Then, we find p-values with the resulting distances.}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor.  Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median" or "Weighted sd" are specified in "grouping_stat".}
 }
 \value{
 A list containing a matrix or matrices (two or more) of p_values and, optionally, the plot.

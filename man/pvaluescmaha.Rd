@@ -13,7 +13,9 @@ pvaluescmaha(
   num_replicas = 1000,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "median"
+  grouping_stat = "median",
+  w = NULL,
+  wcov = NULL
 )
 }
 \arguments{
@@ -33,7 +35,11 @@ pvaluescmaha(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations). Then, we find p-values with the resulting distances.}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd. Then, we find p-values with the resulting distances.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median", "Weighted sd" are specified in "grouping_stat".}
+
+\item{wcov}{vector of weights for each observation, used for covariance calculation.}
 }
 \value{
 A list containing a matrix or matrices (two or more) of p_values.
@@ -51,7 +57,8 @@ pvaluescmaha(CO2, ~Plant + Type,
    seed = 122,
    num_replicas = 50,
    grouping_stat = 'median', 
-   automatic_encoding = TRUE)
+   automatic_encoding = TRUE, 
+   )
    
 pvaluescmaha(airquality, ~Ozone,
    pvalue.method = 'bootstrap',

@@ -14,7 +14,9 @@ cmahalanobis(
   max_index_sample = NULL,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL,
+  wcov = NULL
 )
 }
 \arguments{
@@ -36,7 +38,11 @@ cmahalanobis(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations).}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median", "Weighted sd" or "index" are specified in "grouping_stat".}
+
+\item{wcov}{vector of weights for each observation, used for covariance calculation. If NULL (default), weights will be equal.}
 }
 \value{
 According to the option chosen in formula and in pvalues_chisq, with "index" and "pvalues_chisq = TRUE" the squared Mahalanobis distance matrix will be printed with corresponding pvalues; instead, with "index" and "pvalues_chisq = FALSE", only the Mahalanobis distances (not squared) will be printed. By specifying variables, the Mahalanobis distances matrix or matrices (two or more) between each pair of factors and, optionally, the plot or plots (two or more) will be printed.
@@ -55,7 +61,7 @@ table(CO2$Plant)
 
 cmahalanobis(CO2, ~Plant, pvalues_chisq = TRUE, 
               plot = TRUE, 
-              grouping_stat = 'mean', 
+              grouping_stat = 'SDS', 
               na_removal = TRUE, 
               automatic_encoding = TRUE)
 

@@ -8,7 +8,7 @@ params:
 
 ```{r echo=FALSE, message=FALSE, warning=FALSE}
 cmahalanobis <- function(dataset, formula, plot = TRUE, 
-                         min_group_size = 3, method = "average", pvalues_chisq = TRUE, max_index_sample = NULL, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean') {
+                         min_group_size = 3, method = "average", pvalues_chisq = TRUE, max_index_sample = NULL, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean', w = NULL, wcov = NULL) {
   
   if (!is.data.frame(dataset))
     stop("The input must be a data frame.")
@@ -27,17 +27,28 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
     message("max_index_sample is total when we specify grouping_vars")
   }
   
-  if (grouping_stat != 'median' && grouping_stat != 'mean' && grouping_stat != 'SDS') {
-    stop("grouping_stat must be 'median', 'mean' or 'SDS'")
+  if (grouping_stat != 'median' && grouping_stat != 'mean' && grouping_stat != 'SDS' && grouping_stat != 'Weighted mean' && grouping_stat != 'Weighted sd' && grouping_stat != 'Weighted median') {
+    stop("grouping_stat must be 'median', 'Weighted mean', ''Weighted sd', 'Weighted median', 'mean' or 'SDS'")
   }
   
   if (("index" %in% grouping_vars) && !missing(grouping_stat)) {
     message("grouping_stat is only available with factors.")
   }
   
+  if (!is.null(w) && grouping_stat != 'Weighted mean' && grouping_stat != 'Weighted sd' && grouping_stat != 'Weighted median') {
+    stop("Weights only possible with weighted statistics.")
+  }
+  
   if (automatic_encoding == TRUE) {
-    dataset_factors <- sapply(dataset, is.factor)
-    dataset[dataset_factors] <- lapply(dataset[dataset_factors], as.numeric)
+    encode_cols <- setdiff(names(dataset), grouping_vars)
+    factor_cols <- encode_cols[sapply(dataset[encode_cols], is.factor)]
+    char_cols   <- encode_cols[sapply(dataset[encode_cols], is.character)]
+    int_cols    <- encode_cols[sapply(dataset[encode_cols], is.integer)]
+    date_cols   <- encode_cols[sapply(dataset[encode_cols], function(x) inherits(x, "Date"))]
+    dataset[factor_cols] <- lapply(dataset[factor_cols], function(x) as.numeric(as.factor(x)))
+    dataset[char_cols] <- lapply(dataset[char_cols], function(x) as.numeric(as.factor(x)))
+    dataset[int_cols] <- lapply(dataset[int_cols], function(x) as.numeric(as.factor(x)))
+    dataset[date_cols] <- lapply(dataset[date_cols], function(x) as.numeric(as.factor(x)))
   }
   
   # If the user specified "~index", use the individual mode.
@@ -48,7 +59,7 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
     
     # In this case, grouping is performed for each row (i.e., each observation is its own group).
     # Predictors are all variables except for "index"
-    # Perform missing values remotion on rows
+    # Perform missing values removal on rows
     if (na_removal == TRUE) {
       dataset_imputed <- na.omit(dataset)
     } else {
@@ -71,11 +82,24 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
     # In this case, grouping is performed for each row (i.e., each observation is its own group).
     # Predictors are all variables except for "index".
     predictors <- setdiff(names(dataset_imputed)[numeric_cols], "index")
-    data_for_dist <- as.matrix(dataset_imputed[, predictors])
+    
+    if (!is.null(w)) {
+      vect <- w / sum(w)
+      data_for_dist <- sweep(as.matrix(dataset_imputed[, predictors]), 2, vect, "*")
+    } else if (is.null(w)) {
+      data_for_dist <- as.matrix(dataset_imputed[, predictors])
+    }
+    
     n <- nrow(data_for_dist)
     
     # General covariance for singular matrices
-    cov_X <- cov(data_for_dist) + diag(1e-6, ncol(data_for_dist))
+    if (is.null(wcov)) {
+      cov_data_dist <- cov(data_for_dist)
+    }
+    else if (!is.null(wcov)) {
+      cov_data_dist <- cov.wt(data_for_dist, wt = wcov)
+    }
+    cov_X <- cov_data_dist + diag(1e-6, ncol(data_for_dist))
     inv_cov <- solve(cov_X)
     
     L <- chol(inv_cov)
@@ -92,8 +116,12 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
     
     if (plot) {
       hc <- hclust(D2, method = method)
-      plot(hc, main = "Cluster Dendrogram on index using cmahalanobis")
-      (x <- identify(hc))
+      plot(as.dendrogram(hc), main = "Cluster Dendrogram on index using cmahalanobis")
+      tryCatch({
+        suppressWarnings(x <- identify(hc))
+      }, error = function(e) {
+        message("cut of the tree not possible due to few observations")
+      })
       print(hclust(D2, method = method))
     }
     
@@ -127,7 +155,7 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
     valid_groups <- groups[group_sizes >= min_group_size]
     
     if (length(valid_groups) < 2) {
-      warning(paste("Not enough valid groups for grouping variable:", grouping_var, "- skipping."))
+      suppressWarnings(paste("Not enough valid groups for grouping variable:", grouping_var, "- skipping."))
       next
     }
     
@@ -138,12 +166,18 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
       
       means <-  lapply(valid_groups, function(dt_group) {
         num_cols <- dt_group[sapply(dt_group, is.numeric)]
-        colMeans(num_cols)
+        colMeans2(as.matrix(num_cols))
       })
       
-      covariances <-  lapply(valid_groups, function(dt_group) {
-        cov(as.matrix((dt_group[sapply(dt_group, is.numeric)])))
-      })
+      if (!is.null(wcov)) {
+        covariances <-  lapply(valid_groups, function(dt_group) {
+          cov.wt(as.matrix((dt_group[sapply(dt_group, is.numeric)])), wcov)
+        })
+      } else if (is.null(wcov)) {
+        covariances <-  lapply(valid_groups, function(dt_group) {
+          cov(as.matrix((dt_group[sapply(dt_group, is.numeric)])))
+        })
+      }
       
       distances <- matrix(0, nrow = n, ncol = n)
       rownames(distances) <- colnames(distances) <- group_names
@@ -166,7 +200,7 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
       
       if (pvalues_chisq == TRUE) {
         d <- (distances)^2
-        p_values <- round(pchisq(d, df = ((ncol(dt) - 1) * (n - 1)), lower.tail = FALSE), digits = 7)
+        p_values <- pchisq(d, df = (ncol(dt) - 1), lower.tail = FALSE)
         result[[grouping_var]]$p_values <- p_values
       }
       
@@ -205,9 +239,15 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
         colMedians(as.matrix(num_cols))
       })
       
-      covariances <-  lapply(valid_groups, function(dt_group) {
-        cov(as.matrix((dt_group[sapply(dt_group, is.numeric)])))
-      })
+      if (!is.null(wcov)) {
+        covariances <-  lapply(valid_groups, function(dt_group) {
+          cov.wt(as.matrix((dt_group[sapply(dt_group, is.numeric)])), wcov)
+        })
+      } else if (is.null(wcov)) {
+        covariances <-  lapply(valid_groups, function(dt_group) {
+          cov(as.matrix((dt_group[sapply(dt_group, is.numeric)])))
+        })
+      }
       
       distances <- matrix(0, nrow = n, ncol = n)
       rownames(distances) <- colnames(distances) <- group_names
@@ -230,7 +270,7 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
       
       if (pvalues_chisq == TRUE) {
         d <- (distances)^2
-        p_values <- round(pchisq(d, df = ((ncol(dt) - 1) * (n - 1)), lower.tail = FALSE), digits = 7)
+        p_values <- pchisq(d, df = (ncol(dt) - 1), lower.tail = FALSE)
         result[[grouping_var]]$p_values <- p_values
       }
       
@@ -269,9 +309,15 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
         colSds(as.matrix(num_cols))
       })
       
-      covariances <-  lapply(valid_groups, function(dt_group) {
-        cov(as.matrix((dt_group[sapply(dt_group, is.numeric)])))
-      })
+      if (!is.null(wcov)) {
+        covariances <-  lapply(valid_groups, function(dt_group) {
+          cov.wt(as.matrix((dt_group[sapply(dt_group, is.numeric)])), wcov)
+        })
+      } else if (is.null(wcov)) {
+        covariances <-  lapply(valid_groups, function(dt_group) {
+          cov(as.matrix((dt_group[sapply(dt_group, is.numeric)])))
+        })
+      }
       
       distances <- matrix(0, nrow = n, ncol = n)
       rownames(distances) <- colnames(distances) <- group_names
@@ -293,7 +339,7 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
       
       if (pvalues_chisq == TRUE) {
         d <- (distances)^2
-        p_values <- round(pchisq(d, df = ((ncol(dt) - 1) * (n - 1)), lower.tail = FALSE), digits = 7)
+        p_values <- pchisq(d, df = (ncol(dt) - 1), lower.tail = FALSE)
         result[[grouping_var]]$p_values <- p_values
       }
       
@@ -326,13 +372,227 @@ cmahalanobis <- function(dataset, formula, plot = TRUE,
         }
       }
       
+    } else if (grouping_stat == "Weighted mean") {
+      weighted_means <-  lapply(valid_groups, function(dt_group) {
+        num_cols <- dt_group[sapply(dt_group, is.numeric)]
+        w_used <- w / sum(w)
+        m <- sweep(as.matrix(num_cols), 2, w_used, "*")
+        colMeans(m)
+      })
+      
+      if (!is.null(wcov)) { 
+        weighted_covariances <-  lapply(valid_groups, function(dt_group) {
+          cov.wt(as.matrix((dt_group[sapply(dt_group, is.numeric)])), wt = wcov)
+        })
+      } 
+      else {
+        covariances <-  lapply(valid_groups, function(dt_group) {
+          cov(as.matrix((dt_group[sapply(dt_group, is.numeric)])))
+        })
+      }
+      
+      distances <- matrix(0, nrow = n, ncol = n)
+      rownames(distances) <- colnames(distances) <- group_names
+      epsilon <- 1e-6
+      for (i in 1:n) {
+        weighted_mean_i <- weighted_means[[i]]
+        cov_i <- weighted_covariances[[i]] + diag(epsilon, length(sds_i))
+        for (j in 1:n) {
+          if (i != j) {
+            weighted_mean_j <- weighted_means[[j]]
+            cov_j <- weighted_covariances[[j]] + diag(epsilon, length(sds_j))
+            dist_ij <- round(sqrt(mahalanobis(weighted_mean_j, center = weighted_mean_i, cov = cov_i)), digits = 7)
+            dist_ji <- round(sqrt(mahalanobis(weighted_mean_i, center = weighted_mean_j, cov = cov_j)), digits = 7)
+            distances[i, j] <- (dist_ij + dist_ji) / 2
+            distances[j,i] <- distances[i,j]
+          }
+        }
+      }
+      
+      if (pvalues_chisq == TRUE) {
+        d <- (distances)^2
+        p_values <- pchisq(d, df = (ncol(dt) - 1), lower.tail = FALSE)
+        result[[grouping_var]]$p_values <- p_values
+      }
+      
+      if (plot) {
+        dist_obj <- as.dist(distances)
+        if (attr(dist_obj, "Size") > 2) {
+          op <- par(mfrow = c(3,3))
+          hc <- hclust(as.dist(dist_obj), method = 'ward.D')
+          print(hc)
+          hc1 <- hclust(as.dist(dist_obj), method = 'ward.D2')
+          print(hc1[["labels"]])
+          hc2 <- hclust(as.dist(dist_obj), method = 'single')
+          hc3 <- hclust(as.dist(dist_obj), method = 'complete')
+          hc4 <- hclust(as.dist(dist_obj), method = 'average')
+          hc5 <- hclust(as.dist(dist_obj), method = 'mcquitty')
+          hc6 <- hclust(as.dist(dist_obj), method = 'median')
+          hc7 <- hclust(as.dist(dist_obj), method = 'centroid')
+          plot(hc, main = " ")
+          plot(hc1, main = " ")
+          plot(hc2, main = " ")
+          plot(hc3, main = " ")
+          plot(hc4, main = " ")
+          plot(hc5, main = " ")
+          plot(hc6, main = " ")
+          plot(hc7, main = " ")
+          mtext(paste("Dendrograms on weighted mean values of groups in", grouping_var, "with various agglomeration methods using cmahalanobis"), side = 3, line = -2, outer = TRUE, cex = 1, font = 2)
+          par(mfrow = c(1,1))
+        } else {
+          message(paste("Skipping plot for", grouping_var, "not enough items to cluster"))
+        }
+      }
+    } else if (grouping_stat == "Weighted sd") {
+      weighted_sds <-  lapply(valid_groups, function(dt_group) {
+        num_cols <- dt_group[sapply(dt_group, is.numeric)]
+        w_used <- w / sum(w)
+        m <- sweep(as.matrix(num_cols), 2, w_used, "*")
+        colSds(m)
+      })
+      
+      if (!is.null(wcov)) { 
+        weighted_covariances <-  lapply(valid_groups, function(dt_group) {
+          cov.wt(as.matrix((dt_group[sapply(dt_group, is.numeric)])), wt = wcov)
+        })
+      } 
+      else {
+        covariances <-  lapply(valid_groups, function(dt_group) {
+          cov(as.matrix((dt_group[sapply(dt_group, is.numeric)])))
+        })
+      }
+      
+      distances <- matrix(0, nrow = n, ncol = n)
+      rownames(distances) <- colnames(distances) <- group_names
+      epsilon <- 1e-6
+      for (i in 1:n) {
+        weighted_sds_i <- weighted_sds[[i]]
+        cov_i <- weighted_covariances[[i]] + diag(epsilon, length(sds_i))
+        for (j in 1:n) {
+          if (i != j) {
+            weighted_sds_j <- weighted_sds[[j]]
+            cov_j <- weighted_covariances[[j]] + diag(epsilon, length(sds_j))
+            dist_ij <- round(sqrt(mahalanobis(weighted_sds_j, center = weighted_sds_i, cov = cov_i)), digits = 7)
+            dist_ji <- round(sqrt(mahalanobis(weighted_sds_i, center = weighted_sds_j, cov = cov_j)), digits = 7)
+            distances[i, j] <- (dist_ij + dist_ji) / 2
+            distances[j,i] <- distances[i,j]
+          }
+        }
+      }
+      
+      if (pvalues_chisq == TRUE) {
+        d <- (distances)^2
+        p_values <- pchisq(d, df = (ncol(dt) - 1), lower.tail = FALSE)
+        result[[grouping_var]]$p_values <- p_values
+      }
+      
+      if (plot) {
+        dist_obj <- as.dist(distances)
+        if (attr(dist_obj, "Size") > 2) {
+          op <- par(mfrow = c(3,3))
+          hc <- hclust(as.dist(dist_obj), method = 'ward.D')
+          print(hc)
+          hc1 <- hclust(as.dist(dist_obj), method = 'ward.D2')
+          print(hc1[["labels"]])
+          hc2 <- hclust(as.dist(dist_obj), method = 'single')
+          hc3 <- hclust(as.dist(dist_obj), method = 'complete')
+          hc4 <- hclust(as.dist(dist_obj), method = 'average')
+          hc5 <- hclust(as.dist(dist_obj), method = 'mcquitty')
+          hc6 <- hclust(as.dist(dist_obj), method = 'median')
+          hc7 <- hclust(as.dist(dist_obj), method = 'centroid')
+          plot(hc, main = " ")
+          plot(hc1, main = " ")
+          plot(hc2, main = " ")
+          plot(hc3, main = " ")
+          plot(hc4, main = " ")
+          plot(hc5, main = " ")
+          plot(hc6, main = " ")
+          plot(hc7, main = " ")
+          mtext(paste("Dendrograms on weighted sd values of groups in", grouping_var, "with various agglomeration methods using cmahalanobis"), side = 3, line = -2, outer = TRUE, cex = 1, font = 2)
+          par(mfrow = c(1,1))
+        } else {
+          message(paste("Skipping plot for", grouping_var, "not enough items to cluster"))
+        }
+      }
+    } else if (grouping_stat == "Weighted median") {
+      weighted_medians <-  lapply(valid_groups, function(dt_group) {
+        num_cols <- dt_group[sapply(dt_group, is.numeric)]
+        w_used <- w / sum(w)
+        m <- sweep(as.matrix(num_cols), 2, w_used, "*")
+        colMedians(m)
+      })
+      
+      if (!is.null(wcov)) { 
+        weighted_covariances <-  lapply(valid_groups, function(dt_group) {
+          cov.wt(as.matrix((dt_group[sapply(dt_group, is.numeric)])), wt = wcov)
+        })
+      } 
+      else {
+        covariances <-  lapply(valid_groups, function(dt_group) {
+          cov(as.matrix((dt_group[sapply(dt_group, is.numeric)])))
+        })
+      }
+      
+      distances <- matrix(0, nrow = n, ncol = n)
+      rownames(distances) <- colnames(distances) <- group_names
+      epsilon <- 1e-6
+      for (i in 1:n) {
+        weighted_median_i <- weighted_medians[[i]]
+        cov_i <- weighted_covariances[[i]] + diag(epsilon, length(sds_i))
+        for (j in 1:n) {
+          if (i != j) {
+            weighted_median_j <- weighted_medians[[j]]
+            cov_j <- weighted_covariances[[j]] + diag(epsilon, length(weighted_median_j))
+            dist_ij <- round(sqrt(mahalanobis(weighted_median_j, center = weighted_median_i, cov = cov_i)), digits = 7)
+            dist_ji <- round(sqrt(mahalanobis(weighted_median_i, center = weighted_median_j, cov = cov_j)), digits = 7)
+            distances[i, j] <- (dist_ij + dist_ji) / 2
+            distances[j,i] <- distances[i,j]
+          }
+        }
+      }
+      
+      if (pvalues_chisq == TRUE) {
+        d <- (distances)^2
+        p_values <- pchisq(d, df = (ncol(dt) - 1), lower.tail = FALSE)
+        result[[grouping_var]]$p_values <- p_values
+      }
+      
+      if (plot) {
+        dist_obj <- as.dist(distances)
+        if (attr(dist_obj, "Size") > 2) {
+          op <- par(mfrow = c(3,3))
+          hc <- hclust(as.dist(dist_obj), method = 'ward.D')
+          print(hc)
+          hc1 <- hclust(as.dist(dist_obj), method = 'ward.D2')
+          print(hc1[["labels"]])
+          hc2 <- hclust(as.dist(dist_obj), method = 'single')
+          hc3 <- hclust(as.dist(dist_obj), method = 'complete')
+          hc4 <- hclust(as.dist(dist_obj), method = 'average')
+          hc5 <- hclust(as.dist(dist_obj), method = 'mcquitty')
+          hc6 <- hclust(as.dist(dist_obj), method = 'median')
+          hc7 <- hclust(as.dist(dist_obj), method = 'centroid')
+          plot(hc, main = " ")
+          plot(hc1, main = " ")
+          plot(hc2, main = " ")
+          plot(hc3, main = " ")
+          plot(hc4, main = " ")
+          plot(hc5, main = " ")
+          plot(hc6, main = " ")
+          plot(hc7, main = " ")
+          mtext(paste("Dendrograms on weighted median values of groups in", grouping_var, "with various agglomeration methods using cmahalanobis"), side = 3, line = -2, outer = TRUE, cex = 1, font = 2)
+          par(mfrow = c(1,1))
+        } else {
+          message(paste("Skipping plot for", grouping_var, "not enough items to cluster"))
+        }
+      }
     }
     result[[grouping_var]] <- list(distances = distances, p_values = p_values)
   }
   return(result)
 }
 
-pvaluescmaha <- function(dataset, formula, pvalue.method = "permutation", seed = NULL, min_group_size = 3, num_replicas = 1000, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'median') {
+
+pvaluescmaha <- function(dataset, formula, pvalue.method = "permutation", seed = NULL, min_group_size = 3, num_replicas = 1000, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'median', w = NULL, wcov = NULL) {
   
   if (!is.data.frame(dataset)) {
     stop("The input must be a data frame.")
@@ -359,7 +619,7 @@ pvaluescmaha <- function(dataset, formula, pvalue.method = "permutation", seed =
     grouping_var <- grouping_vars[idx]
     
     # Mahalanobis 
-    mahalanobis_results <- cmahalanobis(dataset, as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat)
+    mahalanobis_results <- cmahalanobis(dataset, as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat, w = w, wcov = wcov)
     distances <- mahalanobis_results[[grouping_var]]$distances
     
     n <- nrow(distances)
@@ -383,7 +643,7 @@ pvaluescmaha <- function(dataset, formula, pvalue.method = "permutation", seed =
         permuted_data[[grouping_var]] <- sample(permuted_data[[grouping_var]], replace = FALSE)
         
         permuted_results <- cmahalanobis(permuted_data,
-                                         as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat)
+                                         as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat, w = w, wcov = wcov)
         
         if (!is.null(permuted_results) && !is.null(permuted_results[[grouping_var]])) {
           null_distances_list[[k]] <- permuted_results[[grouping_var]]$distances
@@ -396,7 +656,7 @@ pvaluescmaha <- function(dataset, formula, pvalue.method = "permutation", seed =
         bootstrap_data <- dataset[bootstrap_sample, ] 
         
         bootstrap_results <- cmahalanobis(bootstrap_data,
-                                          as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat)
+                                          as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat, w = w, wcov = wcov)
         
         if (!is.null(bootstrap_results) && !is.null(bootstrap_results[[grouping_var]])) {
           null_distances_list[[k]] <- bootstrap_results[[grouping_var]]$distances
@@ -447,7 +707,6 @@ pvaluescmaha <- function(dataset, formula, pvalue.method = "permutation", seed =
       }
     }
     
-    # Calcolo finale p-values con le repliche effettivamente calcolate
     p_values <- matrix(NA, nrow = n, ncol = n)
     rownames(p_values) <- colnames(p_values) <- rownames(distances)
     
@@ -487,8 +746,6 @@ pvaluescmaha <- function(dataset, formula, pvalue.method = "permutation", seed =
   
   return(result_list)
 }
-
-
 
 distances <- params$distances  # Replace with your actual distances data
 p_values <- params$p_values    # Replace with your actual p_values data

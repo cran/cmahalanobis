@@ -9,7 +9,7 @@ params:
 ```{r echo=FALSE, message=FALSE, warning=FALSE}
 
 ccanberra <- function(dataset, formula, plot = TRUE, 
-                      min_group_size = 3, method = "average", max_index_sample = NULL, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean') {
+                      min_group_size = 3, method = "average", max_index_sample = NULL, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean', w = NULL) {
   
   if (!is.data.frame(dataset))
     stop("The input must be a data frame.")
@@ -32,13 +32,24 @@ ccanberra <- function(dataset, formula, plot = TRUE,
     message("grouping_stat is only available with factors.")
   }
   
-  if (grouping_stat != 'median' && grouping_stat != 'mean' && grouping_stat != 'SDS') {
-    stop("grouping_stat must be 'median', 'mean' or 'SDS'")
+  if (grouping_stat != 'median' && grouping_stat != 'mean' && grouping_stat != 'SDS' && grouping_stat != 'Weighted mean' && grouping_stat != 'Weighted sd' && grouping_stat != 'Weighted median') {
+    stop("grouping_stat must be 'median', 'Weighted mean', ''Weighted sd', 'Weighted median', 'mean' or 'SDS'")
+  }
+  
+  if (!is.null(w) && grouping_stat != 'Weighted mean' && grouping_stat != 'Weighted sd' && grouping_stat != 'Weighted median') {
+    stop("Weights only possible with weighted statistics.")
   }
   
   if (automatic_encoding == TRUE) {
-    dataset_factors <- sapply(dataset, is.factor)
-    dataset[dataset_factors] <- lapply(dataset[dataset_factors], as.numeric)
+    encode_cols <- setdiff(names(dataset), grouping_vars)
+    factor_cols <- encode_cols[sapply(dataset[encode_cols], is.factor)]
+    char_cols   <- encode_cols[sapply(dataset[encode_cols], is.character)]
+    int_cols    <- encode_cols[sapply(dataset[encode_cols], is.integer)]
+    date_cols   <- encode_cols[sapply(dataset[encode_cols], function(x) inherits(x, "Date"))]
+    dataset[factor_cols] <- lapply(dataset[factor_cols], function(x) as.numeric(as.factor(x)))
+    dataset[char_cols] <- lapply(dataset[char_cols], function(x) as.numeric(as.factor(x)))
+    dataset[int_cols] <- lapply(dataset[int_cols], function(x) as.numeric(as.factor(x)))
+    dataset[date_cols] <- lapply(dataset[date_cols], function(x) as.numeric(as.factor(x)))
   }
   
   # If the user specified "~index", use the individual mode.
@@ -72,14 +83,23 @@ ccanberra <- function(dataset, formula, plot = TRUE,
     # In this case, grouping is performed for each row (i.e., each observation is its own group).
     # Predictors are all variables except for "index".
     predictors <- setdiff(names(dataset_imputed)[numeric_cols], "index")
-    data_for_dist <- as.matrix(dataset_imputed[, predictors])
+    if (!is.null(w)) {
+      vect <- w / sum(w)
+      data_for_dist <- sweep(as.matrix(dataset_imputed[, predictors]), 2, vect, "*")
+    } else {
+      data_for_dist <- as.matrix(dataset_imputed[, predictors])
+    }
     
     D <- dist(data_for_dist, method = 'canberra')
     
     if (plot) {
       hc <- hclust(D, method = method)
-      plot(hc, main = "Cluster Dendrogram on index using ccanberra")
-      (x <- identify(hc))
+      plot(as.dendrogram(hc), main = "Cluster Dendrogram on index using ccanberra")
+      tryCatch({
+        suppressWarnings(x <- identify(hc))
+      }, error = function(e) {
+        message("cut of the tree not possible due to few observations")
+      })
       print(hclust(D, method = method))
     }
     
@@ -101,8 +121,9 @@ ccanberra <- function(dataset, formula, plot = TRUE,
     group_sizes <-  sapply(groups, nrow)
     valid_groups <- groups[group_sizes >= min_group_size]
     
+    
     if (length(valid_groups) < 2) {
-      warning(paste("Not enough valid groups for grouping variable:", grouping_var, "- skipping."))
+      suppressWarnings(paste("Not enough valid groups for grouping variable:", grouping_var, "- skipping."))
       next
     }
     
@@ -125,7 +146,7 @@ ccanberra <- function(dataset, formula, plot = TRUE,
           vec_i <- means[[i]]
           vec_j <- means[[j]]
           
-          dissimilarity <- (sum(abs(vec_i - vec_j))) / sum(abs(vec_i) + abs(vec_j))
+          dissimilarity <- (sum2(abs(vec_i - vec_j))) / sum2(abs(vec_i) + abs(vec_j))
           
           distances[i, j] <- round(dissimilarity, digits = 7)
           distances[j, i] <- distances[i, j]
@@ -175,7 +196,7 @@ ccanberra <- function(dataset, formula, plot = TRUE,
           median_i <- medians[[i]]
           median_j <- medians[[j]]
           
-          dissimilarity <- (sum(abs(median_i - median_j))) / sum(abs(median_i) + abs(median_j))
+          dissimilarity <- (sum2(abs(median_i - median_j))) / sum2(abs(median_i) + abs(median_j))
           
           distances[i, j] <- round(dissimilarity, digits = 7)
           distances[j, i] <- distances[i, j]
@@ -224,7 +245,7 @@ ccanberra <- function(dataset, formula, plot = TRUE,
           sds_i <- sds[[i]]
           sds_j <- sds[[j]]
           
-          dissimilarity <- (sum(abs(sds_i - sds_j))) / sum(abs(sds_i) + abs(sds_j))
+          dissimilarity <- (sum2(abs(sds_i - sds_j))) / sum2(abs(sds_i) + abs(sds_j))
           
           distances[i, j] <- round(dissimilarity, digits = 7)
           distances[j, i] <- distances[i, j]
@@ -260,13 +281,167 @@ ccanberra <- function(dataset, formula, plot = TRUE,
         }
       }
       
+    } else if (grouping_stat == "Weighted mean") {
+      weighted_means <-  lapply(valid_groups, function(dt_group) {
+        num_cols <- dt_group[sapply(dt_group, is.numeric)]
+        w_used <- w / sum(w)
+        m <- sweep(as.matrix(num_cols), 2, w_used, "*")
+        colMeans(m)
+      })
+      
+      distances <- matrix(0, nrow = n, ncol = n)
+      rownames(distances) <- colnames(distances) <- group_names
+      for (i in 1:n) {
+        for (j in 1:n) {
+          if (i == j) next
+          weighted_means_i <- weighted_means[[i]]
+          weighted_means_j <- weighted_means[[j]]
+          
+          dissimilarity <- (sum2(abs(weighted_means_i - weighted_means_j))) / sum2(abs(weighted_means_i) + abs(weighted_means_j))
+          
+          distances[i, j] <- round(dissimilarity, digits = 7)
+          distances[j, i] <- distances[i, j]
+        }
+      }
+      
+      if (plot) {
+        dist_obj <- as.dist(distances)
+        if (attr(dist_obj, "Size") > 2) {
+          op <- par(mfrow = c(3,3))
+          hc <- hclust(as.dist(dist_obj), method = 'ward.D')
+          print(hc)
+          hc1 <- hclust(as.dist(dist_obj), method = 'ward.D2')
+          print(hc1[["labels"]])
+          hc2 <- hclust(as.dist(dist_obj), method = 'single')
+          hc3 <- hclust(as.dist(dist_obj), method = 'complete')
+          hc4 <- hclust(as.dist(dist_obj), method = 'average')
+          hc5 <- hclust(as.dist(dist_obj), method = 'mcquitty')
+          hc6 <- hclust(as.dist(dist_obj), method = 'median')
+          hc7 <- hclust(as.dist(dist_obj), method = 'centroid')
+          plot(hc, main = " ")
+          plot(hc1, main = " ")
+          plot(hc2, main = " ")
+          plot(hc3, main = " ")
+          plot(hc4, main = " ")
+          plot(hc5, main = " ")
+          plot(hc6, main = " ")
+          plot(hc7, main = " ")
+          mtext(paste("Dendrograms on weighted mean values of groups in", grouping_var, "with various agglomeration methods using ccanberra"), side = 3, line = -2, outer = TRUE, cex = 1, font = 2)
+          par(mfrow = c(1,1))
+        } else {
+          message(paste("Skipping plot for", grouping_var, "not enough items to cluster"))
+        }
+      }
+    } else if (grouping_stat == "Weighted sd") {
+      weighted_sds <-  lapply(valid_groups, function(dt_group) {
+        num_cols <- dt_group[sapply(dt_group, is.numeric)]
+        w_used <- w / sum(w)
+        m <- sweep(as.matrix(num_cols), 2, w_used, "*")
+        colSds(m)
+      })
+      
+      distances <- matrix(0, nrow = n, ncol = n)
+      rownames(distances) <- colnames(distances) <- group_names
+      for (i in 1:n) {
+        for (j in 1:n) {
+          if (i == j) next
+          weighted_sds_i <- weighted_sds[[i]]
+          weighted_sds_j <- weighted_sds[[j]]
+          
+          dissimilarity <- (sum2(abs(weighted_sds_i - weighted_sds_j))) / sum2(abs(weighted_sds_i) + abs(weighted_sds_j))
+          
+          distances[i, j] <- round(dissimilarity, digits = 7)
+          distances[j, i] <- distances[i, j]
+        }
+      }
+      
+      if (plot) {
+        dist_obj <- as.dist(distances)
+        if (attr(dist_obj, "Size") > 2) {
+          op <- par(mfrow = c(3,3))
+          hc <- hclust(as.dist(dist_obj), method = 'ward.D')
+          print(hc)
+          hc1 <- hclust(as.dist(dist_obj), method = 'ward.D2')
+          print(hc1[["labels"]])
+          hc2 <- hclust(as.dist(dist_obj), method = 'single')
+          hc3 <- hclust(as.dist(dist_obj), method = 'complete')
+          hc4 <- hclust(as.dist(dist_obj), method = 'average')
+          hc5 <- hclust(as.dist(dist_obj), method = 'mcquitty')
+          hc6 <- hclust(as.dist(dist_obj), method = 'median')
+          hc7 <- hclust(as.dist(dist_obj), method = 'centroid')
+          plot(hc, main = " ")
+          plot(hc1, main = " ")
+          plot(hc2, main = " ")
+          plot(hc3, main = " ")
+          plot(hc4, main = " ")
+          plot(hc5, main = " ")
+          plot(hc6, main = " ")
+          plot(hc7, main = " ")
+          mtext(paste("Dendrograms on weighted sd values of groups in", grouping_var, "with various agglomeration methods using ccanberra"), side = 3, line = -2, outer = TRUE, cex = 1, font = 2)
+          par(mfrow = c(1,1))
+        } else {
+          message(paste("Skipping plot for", grouping_var, "not enough items to cluster"))
+        }
+      }
+    } else if (grouping_stat == "Weighted median") {
+      weighted_medians <-  lapply(valid_groups, function(dt_group) {
+        num_cols <- dt_group[sapply(dt_group, is.numeric)]
+        w_used <- w / sum(w)
+        m <- sweep(as.matrix(num_cols), 2, w_used, "*")
+        colMedians(m)
+      })
+      
+      distances <- matrix(0, nrow = n, ncol = n)
+      rownames(distances) <- colnames(distances) <- group_names
+      for (i in 1:n) {
+        for (j in 1:n) {
+          if (i == j) next
+          weighted_medians_i <- weighted_medians[[i]]
+          weighted_medians_j <- weighted_medians[[j]]
+          
+          dissimilarity <- (sum2(abs(weighted_medians_i - weighted_medians_j))) / sum2(abs(weighted_medians_i) + abs(weighted_medians_j))
+          
+          distances[i, j] <- round(dissimilarity, digits = 7)
+          distances[j, i] <- distances[i, j]
+        }
+      }
+      
+      if (plot) {
+        dist_obj <- as.dist(distances)
+        if (attr(dist_obj, "Size") > 2) {
+          op <- par(mfrow = c(3,3))
+          hc <- hclust(as.dist(dist_obj), method = 'ward.D')
+          print(hc)
+          hc1 <- hclust(as.dist(dist_obj), method = 'ward.D2')
+          print(hc1[["labels"]])
+          hc2 <- hclust(as.dist(dist_obj), method = 'single')
+          hc3 <- hclust(as.dist(dist_obj), method = 'complete')
+          hc4 <- hclust(as.dist(dist_obj), method = 'average')
+          hc5 <- hclust(as.dist(dist_obj), method = 'mcquitty')
+          hc6 <- hclust(as.dist(dist_obj), method = 'median')
+          hc7 <- hclust(as.dist(dist_obj), method = 'centroid')
+          plot(hc, main = " ")
+          plot(hc1, main = " ")
+          plot(hc2, main = " ")
+          plot(hc3, main = " ")
+          plot(hc4, main = " ")
+          plot(hc5, main = " ")
+          plot(hc6, main = " ")
+          plot(hc7, main = " ")
+          mtext(paste("Dendrograms on weighted median values of groups in", grouping_var, "with various agglomeration methods using ccanberra"), side = 3, line = -2, outer = TRUE, cex = 1, font = 2)
+          par(mfrow = c(1,1))
+        } else {
+          message(paste("Skipping plot for", grouping_var, "not enough items to cluster"))
+        }
+      }
     }
     result[[grouping_var]] <- list(distances = distances)
   }
   return(result)
 }
 
-pvaluesccanb <- function(dataset, formula, pvalue.method = "permutation", seed = NULL, min_group_size = 3, num_replicas = 1000, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean') {
+
+pvaluesccanb <- function(dataset, formula, pvalue.method = "permutation", seed = NULL, min_group_size = 3, num_replicas = 1000, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean', w = NULL) {
   
   if (!is.data.frame(dataset)) {
     stop("The input must be a data frame.")
@@ -293,7 +468,7 @@ pvaluesccanb <- function(dataset, formula, pvalue.method = "permutation", seed =
     grouping_var <- grouping_vars[idx]
     
     # Canberra
-    canberra_results <- ccanberra(dataset, as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat)
+    canberra_results <- ccanberra(dataset, as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat, w = w)
     distances <- canberra_results[[grouping_var]]$distances
     
     n <- nrow(distances)
@@ -318,7 +493,7 @@ pvaluesccanb <- function(dataset, formula, pvalue.method = "permutation", seed =
         permuted_data[[grouping_var]] <- sample(permuted_data[[grouping_var]], replace = FALSE)
         
         permuted_results <- ccanberra(permuted_data,
-                                      as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat)
+                                      as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat, w = w)
         
         if (!is.null(permuted_results) && !is.null(permuted_results[[grouping_var]])) {
           null_distances_list[[k]] <- permuted_results[[grouping_var]]$distances
@@ -332,7 +507,7 @@ pvaluesccanb <- function(dataset, formula, pvalue.method = "permutation", seed =
         bootstrap_data <- dataset[bootstrap_sample, ] 
         
         bootstrap_results <- ccanberra(bootstrap_data,
-                                       as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat)
+                                       as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat, w = w)
         
         if (!is.null(bootstrap_results) && !is.null(bootstrap_results[[grouping_var]])) {
           null_distances_list[[k]] <- bootstrap_results[[grouping_var]]$distances

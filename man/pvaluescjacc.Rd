@@ -13,7 +13,9 @@ pvaluescjacc(
   num_replicas = 1000,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL,
+  tol_in_differences = 0
 )
 }
 \arguments{
@@ -33,7 +35,11 @@ pvaluescjacc(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations). Then, we find p-values with the resulting distances.}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd. Then, we find p-values with the resulting distances.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median" or "Weighted sd" are specified in "grouping_stat".}
+
+\item{tol_in_differences}{The amount of number after the comma for which the difference in grouping_stat between factors is computed, default is 0 (integer number is considered).}
 }
 \value{
 A list containing a matrix or matrices (two or more) of p_values and, optionally, the plot.

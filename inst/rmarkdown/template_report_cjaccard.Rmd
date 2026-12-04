@@ -9,10 +9,8 @@ params:
 ```{r echo=FALSE, message=FALSE, warning=FALSE}
 # Assuming R Markdown package is installed
 
-knitr::opts_chunk$set(echo = FALSE)
-
 cjaccard <- function(dataset, formula, plot = TRUE, 
-                     min_group_size = 3, method = "average", max_index_sample = NULL, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean') {
+                     min_group_size = 3, method = "average", max_index_sample = NULL, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean', w = NULL, tol_in_differences = 0) {
   
   if (!is.data.frame(dataset))
     stop("The input must be a data frame.")
@@ -35,13 +33,24 @@ cjaccard <- function(dataset, formula, plot = TRUE,
     message("grouping_stat is only available with factors.")
   }
   
-  if (grouping_stat != 'median' && grouping_stat != 'mean' && grouping_stat != 'SDS') {
-    stop("grouping_stat must be 'median', 'mean' or 'SDS'")
+  if (grouping_stat != 'median' && grouping_stat != 'mean' && grouping_stat != 'SDS' && grouping_stat != 'Weighted mean' && grouping_stat != 'Weighted sd' && grouping_stat != 'Weighted median') {
+    stop("grouping_stat must be 'median', 'Weighted mean', ''Weighted sd', 'Weighted median', 'mean' or 'SDS'")
+  }
+  
+  if (!is.null(w) && grouping_stat != 'Weighted mean' && grouping_stat != 'Weighted sd' && grouping_stat != 'Weighted median') {
+    stop("Weights only possible with weighted statistics.")
   }
   
   if (automatic_encoding == TRUE) {
-    dataset_factors <- sapply(dataset, is.factor)
-    dataset[dataset_factors] <- lapply(dataset[dataset_factors], as.numeric)
+    encode_cols <- setdiff(names(dataset), grouping_vars)
+    factor_cols <- encode_cols[sapply(dataset[encode_cols], is.factor)]
+    char_cols   <- encode_cols[sapply(dataset[encode_cols], is.character)]
+    int_cols    <- encode_cols[sapply(dataset[encode_cols], is.integer)]
+    date_cols   <- encode_cols[sapply(dataset[encode_cols], function(x) inherits(x, "Date"))]
+    dataset[factor_cols] <- lapply(dataset[factor_cols], function(x) as.numeric(as.factor(x)))
+    dataset[char_cols] <- lapply(dataset[char_cols], function(x) as.numeric(as.factor(x)))
+    dataset[int_cols] <- lapply(dataset[int_cols], function(x) as.numeric(as.factor(x)))
+    dataset[date_cols] <- lapply(dataset[date_cols], function(x) as.numeric(as.factor(x)))
   }
   
   # If the user specified "~index", use the individual mode.
@@ -75,21 +84,48 @@ cjaccard <- function(dataset, formula, plot = TRUE,
     # In this case, grouping is performed for each row (i.e., each observation is its own group).
     # Predictors are all variables except for "index".
     predictors <- setdiff(names(dataset_imputed)[numeric_cols], "index")
-    data_for_dist <- as.matrix(dataset_imputed[, predictors])
     
+    if (!is.null(w)) {
+      vect <- w / sum(w)
+      data_for_dist <- sweep(as.matrix(dataset_imputed[, predictors]), 2, vect, "*")
+      data_for_dist <- round(data_for_dist, tol_in_differences)
+    } else {
+      data_for_dist <- as.matrix(dataset_imputed[, predictors])
+      data_for_dist <- round(data_for_dist, tol_in_differences)
+    }
     
-    D <- round(dist(data_for_dist, method = 'binary'), digits = 7)
+    distances <- matrix(0, nrow = nrow(data_for_dist), ncol = nrow(data_for_dist))
     
-    D2 <- as.dist(D)
+    for (i in (1:(nrow(data_for_dist) - 1))) {
+      for (j in ((i + 1):nrow(data_for_dist))) {
+        a <- pmax(round(data_for_dist[i, ], tol_in_differences), 0)
+        b <- pmax(round(data_for_dist[j, ], tol_in_differences), 0)
+        
+        intersection_val <- sum2(pmin(a, b))
+        union_val <- sum2(pmax(a, b))
+        
+        jaccard_similarity <- intersection_val / union_val
+        
+        jaccard_dist <- 1 - jaccard_similarity 
+        distances[i, j] <- round(jaccard_dist, digits = 7)
+        distances[j, i] <- distances[i, j]
+      }
+    }
+    
+    D2 <- as.dist(distances)
     
     if (plot) {
       hc <- hclust(D2, method = method)
-      plot(hc, main = "Cluster Dendrogram on index using cjaccard")
-      (x <- identify(hc))
+      plot(as.dendrogram(hc), main = "Cluster Dendrogram on index using cjaccard")
+      tryCatch({
+        suppressWarnings(x <- identify(hc))
+      }, error = function(e) {
+        message("cut of the tree not possible due to few observations")
+      })
       print(hclust(D2, method = method))
     }
     
-    return(list(index = list(distances = as.matrix(D))))
+    return(list(index = list(distances = as.matrix(D2))))
   }
   
   dt <- as.data.frame(dataset)
@@ -108,7 +144,7 @@ cjaccard <- function(dataset, formula, plot = TRUE,
     valid_groups <- groups[group_sizes >= min_group_size]
     
     if (length(valid_groups) < 2) {
-      warning(paste("Not enough valid groups for grouping variable:", grouping_var, "- skipping."))
+      suppressWarnings(paste("Not enough valid groups for grouping variable:", grouping_var, "- skipping."))
       next
     }
     
@@ -119,7 +155,7 @@ cjaccard <- function(dataset, formula, plot = TRUE,
       
       means <-  lapply(valid_groups, function(dt_group) {
         num_cols <- dt_group[sapply(dt_group, is.numeric)]
-        colMeans(num_cols)
+        colMeans2(as.matrix(num_cols))
       })
       
       distances <- matrix(0, nrow = n, ncol = n)
@@ -127,8 +163,8 @@ cjaccard <- function(dataset, formula, plot = TRUE,
       
       for (i in 1:(n - 1)) {
         for (j in (i + 1):n) {
-          a <- pmax(means[[j]], 0)
-          b <- pmax(means[[i]], 0)
+          a <- pmax(round(means[[i]], tol_in_differences), 0)
+          b <- pmax(round(means[[j]], tol_in_differences), 0)
           
           intersection_val <- sum2(pmin(a, b))
           union_val <- sum2(pmax(a, b))
@@ -181,8 +217,8 @@ cjaccard <- function(dataset, formula, plot = TRUE,
       
       for (i in 1:(n - 1)) {
         for (j in (i + 1):n) {
-          a <- pmax(medians[[j]], 0)
-          b <- pmax(medians[[i]], 0)
+          a <- pmax(round(medians[[i]], tol_in_differences), 0)
+          b <- pmax(round(medians[[j]], tol_in_differences), 0)
           
           intersection_val <- sum2(pmin(a, b))
           union_val <- sum2(pmax(a, b))
@@ -233,8 +269,8 @@ cjaccard <- function(dataset, formula, plot = TRUE,
       rownames(distances) <- colnames(distances) <- group_names
       for (i in 1:(n - 1)) {
         for (j in (i + 1):n) {
-          a <- pmax(sds[[j]], 0)
-          b <- pmax(sds[[i]], 0)
+          a <- pmax(round(sds[[i]], tol_in_differences), 0)
+          b <- pmax(round(sds[[j]], tol_in_differences), 0)
           
           intersection_val <- sum2(pmin(a, b))
           union_val <- sum2(pmax(a, b))
@@ -276,13 +312,178 @@ cjaccard <- function(dataset, formula, plot = TRUE,
         }
       }
       
+    } else if (grouping_stat == "Weighted mean") {
+      weighted_means <-  lapply(valid_groups, function(dt_group) {
+        num_cols <- dt_group[sapply(dt_group, is.numeric)]
+        w_used <- w / sum(w)
+        m <- sweep(as.matrix(num_cols), 2, w_used, "*")
+        colMeans(m)
+      })
+      
+      distances <- matrix(0, nrow = n, ncol = n)
+      rownames(distances) <- colnames(distances) <- group_names
+      for (i in 1:n) {
+        for (j in 1:n) {
+          if (i == j) next
+          a <- pmax(round(weighted_means[[i]], tol_in_differences), 0)
+          b <- pmax(round(weighted_means[[j]], tol_in_differences), 0)
+          
+          intersection_val <- sum2(pmin(a, b))
+          union_val <- sum2(pmax(a, b))
+          
+          jaccard_similarity <- intersection_val / union_val
+          
+          jaccard_dist <- 1 - jaccard_similarity 
+          distances[i, j] <- round(jaccard_dist, digits = 7)
+          distances[j, i] <- distances[i, j]
+        }
+      }
+      
+      if (plot) {
+        dist_obj <- as.dist(distances)
+        if (attr(dist_obj, "Size") > 2) {
+          op <- par(mfrow = c(3,3))
+          hc <- hclust(as.dist(dist_obj), method = 'ward.D')
+          print(hc)
+          hc1 <- hclust(as.dist(dist_obj), method = 'ward.D2')
+          print(hc1[["labels"]])
+          hc2 <- hclust(as.dist(dist_obj), method = 'single')
+          hc3 <- hclust(as.dist(dist_obj), method = 'complete')
+          hc4 <- hclust(as.dist(dist_obj), method = 'average')
+          hc5 <- hclust(as.dist(dist_obj), method = 'mcquitty')
+          hc6 <- hclust(as.dist(dist_obj), method = 'median')
+          hc7 <- hclust(as.dist(dist_obj), method = 'centroid')
+          plot(hc, main = " ")
+          plot(hc1, main = " ")
+          plot(hc2, main = " ")
+          plot(hc3, main = " ")
+          plot(hc4, main = " ")
+          plot(hc5, main = " ")
+          plot(hc6, main = " ")
+          plot(hc7, main = " ")
+          mtext(paste("Dendrograms on weighted mean values of groups in", grouping_var, "with various agglomeration methods using cjaccard"), side = 3, line = -2, outer = TRUE, cex = 1, font = 2)
+          par(mfrow = c(1,1))
+        } else {
+          message(paste("Skipping plot for", grouping_var, "not enough items to cluster"))
+        }
+      }
+    } else if (grouping_stat == "Weighted sd") {
+      weighted_sds <-  lapply(valid_groups, function(dt_group) {
+        num_cols <- dt_group[sapply(dt_group, is.numeric)]
+        w_used <- w / sum(w)
+        m <- sweep(as.matrix(num_cols), 2, w_used, "*")
+        colSds(m)
+      })
+      
+      distances <- matrix(0, nrow = n, ncol = n)
+      rownames(distances) <- colnames(distances) <- group_names
+      for (i in 1:n) {
+        for (j in 1:n) {
+          if (i == j) next
+          a <- pmax(round(weighted_sds[[i]], tol_in_differences), 0)
+          b <- pmax(round(weighted_sds[[j]], tol_in_differences), 0)
+          
+          intersection_val <- sum2(pmin(a, b))
+          union_val <- sum2(pmax(a, b))
+          
+          jaccard_similarity <- intersection_val / union_val
+          
+          jaccard_dist <- 1 - jaccard_similarity 
+          distances[i, j] <- round(jaccard_dist, digits = 7)
+          distances[j, i] <- distances[i, j]
+        }
+      }
+      
+      if (plot) {
+        dist_obj <- as.dist(distances)
+        if (attr(dist_obj, "Size") > 2) {
+          op <- par(mfrow = c(3,3))
+          hc <- hclust(as.dist(dist_obj), method = 'ward.D')
+          print(hc)
+          hc1 <- hclust(as.dist(dist_obj), method = 'ward.D2')
+          print(hc1[["labels"]])
+          hc2 <- hclust(as.dist(dist_obj), method = 'single')
+          hc3 <- hclust(as.dist(dist_obj), method = 'complete')
+          hc4 <- hclust(as.dist(dist_obj), method = 'average')
+          hc5 <- hclust(as.dist(dist_obj), method = 'mcquitty')
+          hc6 <- hclust(as.dist(dist_obj), method = 'median')
+          hc7 <- hclust(as.dist(dist_obj), method = 'centroid')
+          plot(hc, main = " ")
+          plot(hc1, main = " ")
+          plot(hc2, main = " ")
+          plot(hc3, main = " ")
+          plot(hc4, main = " ")
+          plot(hc5, main = " ")
+          plot(hc6, main = " ")
+          plot(hc7, main = " ")
+          mtext(paste("Dendrograms on weighted sd values of groups in", grouping_var, "with various agglomeration methods using cjaccard"), side = 3, line = -2, outer = TRUE, cex = 1, font = 2)
+          par(mfrow = c(1,1))
+        } else {
+          message(paste("Skipping plot for", grouping_var, "not enough items to cluster"))
+        }
+      }
+    } else if (grouping_stat == "Weighted median") {
+      weighted_medians <-  lapply(valid_groups, function(dt_group) {
+        num_cols <- dt_group[sapply(dt_group, is.numeric)]
+        w_used <- w / sum(w)
+        m <- sweep(as.matrix(num_cols), 2, w_used, "*")
+        colMedians(m)
+      })
+      
+      distances <- matrix(0, nrow = n, ncol = n)
+      rownames(distances) <- colnames(distances) <- group_names
+      for (i in 1:n) {
+        for (j in 1:n) {
+          if (i == j) next
+          a <- pmax(round(weighted_medians[[i]], tol_in_differences), 0)
+          b <- pmax(round(weighted_medians[[j]], tol_in_differences), 0)
+          
+          intersection_val <- sum2(pmin(a, b))
+          union_val <- sum2(pmax(a, b))
+          
+          jaccard_similarity <- intersection_val / union_val
+          
+          jaccard_dist <- 1 - jaccard_similarity 
+          distances[i, j] <- round(jaccard_dist, digits = 7)
+          distances[j, i] <- distances[i, j]
+        }
+      }
+      
+      if (plot) {
+        dist_obj <- as.dist(distances)
+        if (attr(dist_obj, "Size") > 2) {
+          op <- par(mfrow = c(3,3))
+          hc <- hclust(as.dist(dist_obj), method = 'ward.D')
+          print(hc)
+          hc1 <- hclust(as.dist(dist_obj), method = 'ward.D2')
+          print(hc1[["labels"]])
+          hc2 <- hclust(as.dist(dist_obj), method = 'single')
+          hc3 <- hclust(as.dist(dist_obj), method = 'complete')
+          hc4 <- hclust(as.dist(dist_obj), method = 'average')
+          hc5 <- hclust(as.dist(dist_obj), method = 'mcquitty')
+          hc6 <- hclust(as.dist(dist_obj), method = 'median')
+          hc7 <- hclust(as.dist(dist_obj), method = 'centroid')
+          plot(hc, main = " ")
+          plot(hc1, main = " ")
+          plot(hc2, main = " ")
+          plot(hc3, main = " ")
+          plot(hc4, main = " ")
+          plot(hc5, main = " ")
+          plot(hc6, main = " ")
+          plot(hc7, main = " ")
+          mtext(paste("Dendrograms on weighted median values of groups in", grouping_var, "with various agglomeration methods using cjaccard"), side = 3, line = -2, outer = TRUE, cex = 1, font = 2)
+          par(mfrow = c(1,1))
+        } else {
+          message(paste("Skipping plot for", grouping_var, "not enough items to cluster"))
+        }
+      }
     }
     result[[grouping_var]] <- list(distances = distances)
   }
   return(result)
 }
 
-pvaluescjacc <- function(dataset, formula, pvalue.method = "permutation", seed = NULL, min_group_size = 3, num_replicas = 1000, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean') {
+pvaluescjacc <- function(dataset, formula, pvalue.method = "permutation", seed = NULL, min_group_size = 3, num_replicas = 1000, automatic_encoding = FALSE, na_removal = FALSE, grouping_stat = 'mean', w = NULL, tol_in_differences = 0) {
   
   if (!is.data.frame(dataset)) {
     stop("The input must be a data frame.")
@@ -301,6 +502,14 @@ pvaluescjacc <- function(dataset, formula, pvalue.method = "permutation", seed =
     stop("p_values calculation not possible. '", pvalue.method, "' method does not make sense with 'index'")
   }
   
+  if (grouping_stat != 'median' && grouping_stat != 'mean' && grouping_stat != 'SDS' && grouping_stat != 'Weighted mean' && grouping_stat != 'Weighted sd' && grouping_stat != 'Weighted median') {
+    stop("grouping_stat must be 'median', 'Weighted mean', ''Weighted sd', 'Weighted median', 'mean' or 'SDS'")
+  }
+  
+  if (!is.null(w) && grouping_stat != 'Weighted mean' && grouping_stat != 'Weighted sd' && grouping_stat != 'Weighted median') {
+    stop("Weights only possible with weighted statistics.")
+  }
+  
   result_list <- list()
   plot_list <- list()
   excluded_message <- list()
@@ -309,7 +518,7 @@ pvaluescjacc <- function(dataset, formula, pvalue.method = "permutation", seed =
     grouping_var <- grouping_vars[idx]
     
     # Jaccard
-    jaccard_results <- cjaccard(dataset, as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat)
+    jaccard_results <- cjaccard(dataset, as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat, w = w, tol_in_differences)
     distances <- jaccard_results[[grouping_var]]$distances
     
     n <- nrow(distances)
@@ -334,7 +543,7 @@ pvaluescjacc <- function(dataset, formula, pvalue.method = "permutation", seed =
         permuted_data[[grouping_var]] <- sample(permuted_data[[grouping_var]], replace = FALSE)
         
         permuted_results <- cjaccard(permuted_data,
-                                     as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat)
+                                     as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat, w = w, tol_in_differences)
         
         if (!is.null(permuted_results) && !is.null(permuted_results[[grouping_var]])) {
           null_distances_list[[k]] <- permuted_results[[grouping_var]]$distances
@@ -348,7 +557,7 @@ pvaluescjacc <- function(dataset, formula, pvalue.method = "permutation", seed =
         bootstrap_data <- dataset[bootstrap_sample, ] 
         
         bootstrap_results <- cjaccard(bootstrap_data,
-                                      as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat)
+                                      as.formula(paste("~", grouping_var)), plot = FALSE, min_group_size = min_group_size, automatic_encoding = automatic_encoding, na_removal = na_removal, grouping_stat = grouping_stat, w = w, tol_in_differences)
         
         if (!is.null(bootstrap_results) && !is.null(bootstrap_results[[grouping_var]])) {
           null_distances_list[[k]] <- bootstrap_results[[grouping_var]]$distances

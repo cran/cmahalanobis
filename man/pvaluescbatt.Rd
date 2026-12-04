@@ -13,7 +13,8 @@ pvaluescbatt(
   num_replicas = 1000,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL
 )
 }
 \arguments{
@@ -33,7 +34,9 @@ pvaluescbatt(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations). Then, we find p-values with the resulting distances.}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd. Then, we find p-values with the resulting distances.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median" or "Weighted sd" are specified in "grouping_stat".}
 }
 \value{
 A list containing a matrix or matrices (two or more) of p_values and, optionally, the plot.
@@ -50,8 +53,9 @@ pvaluescbatt(CO2, ~Plant + Type,
    pvalue.method = "permutation",
    seed = 122,
    num_replicas = 50,
-   grouping_stat = 'median', 
-   automatic_encoding = TRUE)
+   grouping_stat = 'Weighted median', 
+   automatic_encoding = TRUE,
+   w = c(0.2,0.8,0.5,0.5,1))
 
 pvaluescbatt(airquality, ~Ozone,
    pvalue.method = 'bootstrap',

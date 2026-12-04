@@ -13,7 +13,8 @@ ccanberra(
   max_index_sample = NULL,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL
 )
 }
 \arguments{
@@ -33,7 +34,9 @@ ccanberra(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations).}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median, weighted median, weighted mean, weighted sd and SDS (standard deviations).}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median", "Weighted sd" or "index" are specified in "grouping_stat".}
 }
 \value{
 According to the option chosen in formula, with "index" the Canberra distances matrix will be printed; instead, by specifying variables, the Canberra distances matrix or matrices (two or more) between each pair of groups and, optionally, the plot or plots (two or more) will be printed.
@@ -62,5 +65,12 @@ ccanberra(airquality, ~index,
    plot = TRUE, 
    na_removal = TRUE, 
    max_index_sample = 40)
+   
+ # Example with the iris dataset
+ ccanberra(iris, ~Species, 
+ plot = TRUE, 
+ grouping_stat = 'Weighted mean', 
+ automatic_encoding = TRUE,
+ w = c(2.0,3.5,1.5,2.5))
 
 }

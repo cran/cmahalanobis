@@ -13,7 +13,8 @@ chellinger(
   max_index_sample = NULL,
   automatic_encoding = FALSE,
   na_removal = FALSE,
-  grouping_stat = "mean"
+  grouping_stat = "mean",
+  w = NULL
 )
 }
 \arguments{
@@ -33,7 +34,9 @@ chellinger(
 
 \item{na_removal}{Logical, if TRUE, missing value removal on rows is performed.}
 
-\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations).}
+\item{grouping_stat}{When a factor variable is specified, calculate the specified grouping statistic for each factor. Available methods are: mean (arithmetic mean), median and SDS (standard deviations), weighted mean, weighted median or weighted sd.}
+
+\item{w}{vector of weights for each numeric column; valid if "Weighted mean", "Weighted median", "Weighted sd" or "index" are specified in "grouping_stat".}
 }
 \value{
 According to the option chosen in formula, with "index" the Hellinger distances matrix will be printed; instead, by specifying variables, the Hellinger distances matrix or matrices (two or more) between each pair of groups and, optionally, the plot or plots (two or more) will be printed.
@@ -56,13 +59,15 @@ chellinger(CO2, ~Plant,
               na_removal = TRUE, 
               automatic_encoding = TRUE)
 
-# Example with the airquality dataset
+# Example with simulated data
 
-summary(airquality)
+a <- rnorm(50, mean = 3, sd = 3)
+b <- rbeta(50, shape1 = 2, shape2 = 4)
+c <- rbinom(50, size = 4, prob = 0.5)
 
-chellinger(airquality, ~index, 
-   plot = TRUE, 
-   na_removal = TRUE, 
-   max_index_sample = 40)
+mdat <- matrix(data = c(a,b,c), nrow = 3, dimnames = list(c("Gaussian", "Beta", "Binomial")))
+
+chellinger(data.frame(mdat), ~index, 
+        plot = TRUE)
 
 }
